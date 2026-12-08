@@ -54,6 +54,7 @@ def run(name, base=None, inv=0.0, cut=0.0, fair=0.0, consolid=0.0, prem=0.0, inv
     cooltax = 0.0; cool_prev = 0.0
     intr0 = b['debt0'] * b['reff0']; intr_prev = intr0; Lr_prev = 0.0; iL_prev = 0.0
     fast = 1 - b['hc_share']; slow = b['hc_share']
+    rr_extra = 0.0
     for t in range(1, years + 1):
         inv_hist.append(inv)
         # 作る力：設備・技術は5年かけて効く。子育て・教育は hc_lag 年後から5年かけて効く
@@ -68,7 +69,7 @@ def run(name, base=None, inv=0.0, cut=0.0, fair=0.0, consolid=0.0, prem=0.0, inv
         # 需要：投資1.0倍、減税・保険料下げ0.7倍、優遇見直し0.2倍、緊縮1.0倍、冷ます税0.7倍（前年に決めた分）
         policy = 1.0 * inv + 0.7 * cut - 0.2 * fair - 1.0 * consolid
         policy *= (1 - b['fade']) ** (t - 1)
-        demand_push = policy - 0.7 * cool_prev - b['rate_dem'] * prem
+        demand_push = policy - 0.7 * cool_prev - b['rate_dem'] * (prem + rr_extra)  # 実質金利の上乗せ（市場の上乗せ＋日銀の利上げ分、前年）
         # 国債の利子が民間の所得になる（日銀分を除く）
         demand_push += b['mpc_int'] * (1 - b['boj_share']) * (intr_prev - intr0)
         # 会社の借り入れ：新しく借りる分は投資になり、返済と利息は買い物を減らす
@@ -88,6 +89,7 @@ def run(name, base=None, inv=0.0, cut=0.0, fair=0.0, consolid=0.0, prem=0.0, inv
         if b['taylor']:
             i_mkt += 0.5 * (pi - b['pi_star']) + 0.5 * gap / 100
         i_mkt = max(0.0, i_mkt)
+        rr_extra = max(0.0, i_mkt - pi - b['real_r'] - prem)
         g_nom = (1 + pot_t + (gap - (rows[-1]['gap'] if rows else 0)) / 100) * (1 + pi) - 1
         Y *= (1 + g_nom)
         pb = b['pb0'] - inv - cut + fair + consolid + cool_prev + b['rev_gap'] * gap / 100
