@@ -39,9 +39,10 @@ SCEN={  # 名称: (低, 中, 高) の出生率の上がり幅（2035年以降、
 if __name__=='__main__':
     import json,os
     f=os.path.join(os.path.dirname(__file__),'marriage_dtfr.json')
-    if os.path.exists(f):
-        m=json.load(open(f,encoding='utf-8'))
-        for k in m: SCEN[k]=tuple(m[k])
+    if not os.path.exists(f):
+        raise SystemExit('marriage_dtfr.json がありません。先に python marriage.py を実行してください。')
+    m=json.load(open(f,encoding='utf-8'))
+    for k in m: SCEN[k]=tuple(m[k])
     b41=base_births(2041)
     print(f'基準(出生率1.14のまま) 2041年 {b41:.1f}千人  R(2041)={R(2041):.1f}千/1.0')
     for name,v in SCEN.items():
