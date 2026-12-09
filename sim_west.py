@@ -40,6 +40,13 @@ BASE = dict(
     # 感応度用
     taylor=False,    # 日銀が物価（目標超え1%→+0.5%）と景気（ギャップ1%→+0.5%）に合わせて利上げ
     fade=0.0,        # 国が使ったお金の需要の効果が毎年この割合で薄れる
+    # v6（2026-12）：議論で受けた指摘を試すための置き方（既定はすべて0＝これまでと同じ結果）
+    ai=0.0,          # AIで作る力の伸びが上がる分（例：0.0034＝年+0.34%ポイント）
+    ai_base=0.0,     # 東の村（もとの道筋）のAI上乗せ（例：0.0011）
+    adapt=0.0,       # 物価の予想が実際の物価につられる割合（例：0.3）
+    fair_inv=0.0,    # 金庫への重い税で見直した分のうち、会社が投資に回す割合（例：0.3）
+    cool_cap=0.02,   # 冷ます税の上限（%GDP）
+    cool_k=1.0,      # 冷ます税の強さ（3.5%超過分の何倍）
 )
 
 def run(name, base=None, inv=0.0, cut=0.0, fair=0.0, consolid=0.0, prem=0.0, inv_eff=0.15, years=15, cool=False):
@@ -49,25 +56,25 @@ def run(name, base=None, inv=0.0, cut=0.0, fair=0.0, consolid=0.0, prem=0.0, inv
     cool:物価が3.5%を超えたら翌年、税で冷ます"""
     b = dict(BASE, **(base or {}))
     Y = b['Y0']; D = b['debt0'] * Y; reff = b['reff0']; gap = 0.0
-    realY = 100.0; cap = 100.0; capB = 100.0; pi = b['pi_star']
+    realY = 100.0; cap = 100.0; capB = 100.0; pi = b['pi_star']; pe = b['pi_star']
     rows = []; inv_hist = []; gap_hist = []; L = 0.0
     cooltax = 0.0; cool_prev = 0.0
     intr0 = b['debt0'] * b['reff0']; intr_prev = intr0; Lr_prev = 0.0; iL_prev = 0.0
     fast = 1 - b['hc_share']; slow = b['hc_share']
     rr_extra = 0.0
     for t in range(1, years + 1):
-        inv_hist.append(inv)
+        inv_hist.append(inv + b['fair_inv'] * fair)
         # 作る力：設備・技術は5年かけて効く。子育て・教育は hc_lag 年後から5年かけて効く
         lag_fast = sum(inv_hist[-5:]) / 5
         h0 = len(inv_hist) - b['hc_lag']
         lag_slow = sum(inv_hist[max(0, h0 - 5):max(0, h0)]) / 5 if h0 > 0 else 0.0
-        pot_t = b['pot0'] + inv_eff * (fast * lag_fast + slow * lag_slow)
+        pot_t = b['pot0'] + b['ai'] + inv_eff * (fast * lag_fast + slow * lag_slow)
         g3 = gap_hist[-3:]
         gbar = (sum(g3) / len(g3)) if g3 else 0.0
         pot_t += b['acc'] * gbar / 100
-        cap *= (1 + pot_t); capB *= (1 + b['pot0'])
+        cap *= (1 + pot_t); capB *= (1 + b['pot0'] + b['ai_base'])
         # 需要：投資1.0倍、減税・保険料下げ0.7倍、優遇見直し0.2倍、緊縮1.0倍、冷ます税0.7倍（前年に決めた分）
-        policy = 1.0 * inv + 0.7 * cut - 0.2 * fair - 1.0 * consolid
+        policy = 1.0 * inv + 0.7 * cut - 0.2 * fair + 1.0 * b['fair_inv'] * fair - 1.0 * consolid
         policy *= (1 - b['fade']) ** (t - 1)
         demand_push = policy - 0.7 * cool_prev - b['rate_dem'] * (prem + rr_extra)  # 実質金利の上乗せ（市場の上乗せ＋日銀の利上げ分、前年）
         # 国債の利子が民間の所得になる（日銀分を除く）
@@ -83,7 +90,8 @@ def run(name, base=None, inv=0.0, cut=0.0, fair=0.0, consolid=0.0, prem=0.0, inv
         gap_hist.append(gap)
         # 物価：ギャップ＋円安の一度きりの上乗せ（3年で消える）
         prem_pi = 0.5 * prem * max(0.0, 1 - (t - 1) / 3)
-        pi = b['pi_star'] + b['a_pi'] * gap / 100 + prem_pi
+        pi = pe + b['a_pi'] * gap / 100 + prem_pi
+        pe = (1 - b['adapt']) * pe + b['adapt'] * pi
         # 市場の金利
         i_mkt = pi + b['real_r'] + prem
         if b['taylor']:
@@ -104,7 +112,7 @@ def run(name, base=None, inv=0.0, cut=0.0, fair=0.0, consolid=0.0, prem=0.0, inv
         # 物価が上がりすぎたら、翌年に税で冷ます
         cool_prev = cooltax
         if cool:
-            cooltax = max(0.0, min(0.02, pi - 0.035)) if pi > 0.035 else max(0.0, cooltax - 0.005)
+            cooltax = max(0.0, min(b['cool_cap'], b['cool_k'] * (pi - 0.035))) if pi > 0.035 else max(0.0, cooltax - 0.005)
         L = max(0.0, L + (priv - repay) * Y)
         Lr_prev = L / Y; iL_prev = i_mkt + b['spread_L']; intr_prev = interest / Y
         rows.append(dict(year=2026 + t, gap=gap, pi=pi * 100, i=i_mkt * 100, reff=reff * 100,
